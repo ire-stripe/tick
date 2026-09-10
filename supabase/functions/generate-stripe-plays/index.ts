@@ -49,71 +49,169 @@ const CRON_SECRET = Deno.env.get("CRON_SECRET")!;
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY);
 
-    async function callGemini(prompt: string): Promise<string> {
-    const serviceAccount = JSON.parse(Deno.env.get("GOOGLE_SERVICE_ACCOUNT_JSON")!);
-    
-    // Create JWT for Google OAuth
-    const now = Math.floor(Date.now() / 1000);
-    const header = btoa(JSON.stringify({ alg: "RS256", typ: "JWT" }));
-    const payload = btoa(JSON.stringify({
-        iss: serviceAccount.client_email,
-        scope: "https://www.googleapis.com/auth/cloud-platform",
-        aud: "https://oauth2.googleapis.com/token",
-        iat: now,
-        exp: now + 3600,
-    }));
+function base64UrlEncode(input: string | Uint8Array): string {
+  const bytes = typeof input === "string" ? new TextEncoder().encode(input) : input;
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
 
-    // Import the private key and sign
-    const pemKey = serviceAccount.private_key;
-    const pemContents = pemKey.replace(/-----BEGIN PRIVATE KEY-----/, "")
-        .replace(/-----END PRIVATE KEY-----/, "")
-        .replace(/\n/g, "");
-    const binaryKey = Uint8Array.from(atob(pemContents), (c) => c.charCodeAt(0));
-    
-    const key = await crypto.subtle.importKey(
-        "pkcs8",
-        binaryKey,
-        { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
-        false,
-        ["sign"]
-    );
+function describeUnknownError(error: unknown): string {
+  if (error instanceof Error) return `${error.name}: ${error.message}`;
+  if (typeof error === "string") return error;
+  try {
+    return JSON.stringify(error);
+  } catch {
+    return String(error);
+  }
+}
 
-    const signatureInput = new TextEncoder().encode(`${header}.${payload}`);
-    const signature = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, signatureInput);
-    const jwt = `${header}.${payload}.${btoa(String.fromCharCode(...new Uint8Array(signature)))}`;
+async function callGemini(prompt: string): Promise<string> {
+  const rawServiceAccount = Deno.env.get("GOOGLE_SERVICE_ACCOUNT_JSON");
+  if (!rawServiceAccount) {
+    throw new Error("Missing GOOGLE_SERVICE_ACCOUNT_JSON");
+  }
 
-    // Exchange JWT for access token
-    const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer&assertion=${jwt}`,
-    });
-    const tokenData = await tokenRes.json();
-    const accessToken = tokenData.access_token;
+  let serviceAccount: { client_email?: string; private_key?: string };
+  try {
+    serviceAccount = JSON.parse(rawServiceAccount);
+  } catch (error) {
+    throw new Error(`GOOGLE_SERVICE_ACCOUNT_JSON is not valid JSON: ${describeUnknownError(error)}`);
+  }
 
-    // Call Vertex AI
-    const PROJECT_ID = "tick-502812";
-    const LOCATION = "us-central1";
-    const MODEL = "gemini-2.0-flash";
-    
-    const res = await fetch(
-        `https://${LOCATION}-aiplatform.googleapis.com/v1/projects/${PROJECT_ID}/locations/${LOCATION}/publishers/google/models/${MODEL}:generateContent`,
-        {
-        method: "POST",
-        headers: {
-            "Content-Type": "application/json",
-            "Authorization": `Bearer ${accessToken}`,
+  if (!serviceAccount.client_email || !serviceAccount.private_key) {
+    throw new Error("GOOGLE_SERVICE_ACCOUNT_JSON is missing client_email or private_key");
+  }
+
+  // Create a standards-compliant base64url JWT for Google OAuth.
+  const now = Math.floor(Date.now() / 1000);
+  const header = base64UrlEncode(JSON.stringify({ alg: "RS256", typ: "JWT" }));
+  const payload = base64UrlEncode(JSON.stringify({
+    iss: serviceAccount.client_email,
+    scope: "https://www.googleapis.com/auth/cloud-platform",
+    aud: "https://oauth2.googleapis.com/token",
+    iat: now,
+    exp: now + 3600,
+  }));
+
+  const pemContents = serviceAccount.private_key
+    .replace(/-----BEGIN PRIVATE KEY-----/, "")
+    .replace(/-----END PRIVATE KEY-----/, "")
+    .replace(/\s/g, "");
+  const binaryKey = Uint8Array.from(atob(pemContents), (char) => char.charCodeAt(0));
+
+  const key = await crypto.subtle.importKey(
+    "pkcs8",
+    binaryKey,
+    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+
+  const signatureInput = new TextEncoder().encode(`${header}.${payload}`);
+  const signature = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, signatureInput);
+  const jwt = `${header}.${payload}.${base64UrlEncode(new Uint8Array(signature))}`;
+
+  const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+      assertion: jwt,
+    }),
+  });
+  const tokenText = await tokenRes.text();
+
+  let tokenData: any = {};
+  try {
+    tokenData = tokenText ? JSON.parse(tokenText) : {};
+  } catch {
+    // The status/body error below is more useful than a JSON parse error.
+  }
+
+  if (!tokenRes.ok) {
+    throw new Error(`OAuth token request failed (${tokenRes.status}): ${tokenText.slice(0, 1000)}`);
+  }
+
+  const accessToken = tokenData.access_token;
+  if (!accessToken) {
+    throw new Error(`OAuth token response did not include access_token: ${tokenText.slice(0, 1000)}`);
+  }
+
+  const PROJECT_ID = "tick-502812";
+  const LOCATION = "us-central1";
+  const MODEL = Deno.env.get("VERTEX_MODEL") || "gemini-2.5-flash";
+
+  const res = await fetch(
+    `https://${LOCATION}-aiplatform.googleapis.com/v1/projects/${PROJECT_ID}/locations/${LOCATION}/publishers/google/models/${MODEL}:generateContent`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({
+        contents: [{ role: "user", parts: [{ text: prompt }] }],
+        generationConfig: {
+          temperature: 0.2,
+          maxOutputTokens: 8192,
+          responseMimeType: "application/json",
         },
-        body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: { temperature: 0.3, maxOutputTokens: 4096 },
-        }),
-        }
+      }),
+    },
+  );
+
+  const responseText = await res.text();
+  let data: any = {};
+  try {
+    data = responseText ? JSON.parse(responseText) : {};
+  } catch (error) {
+    throw new Error(`Vertex returned invalid JSON (${res.status}): ${describeUnknownError(error)}; response=${responseText.slice(0, 1000)}`);
+  }
+
+  if (!res.ok) {
+    throw new Error(`Vertex request failed (${res.status}): ${responseText.slice(0, 1000)}`);
+  }
+
+  const candidate = data.candidates?.[0];
+  const text = (candidate?.content?.parts ?? [])
+    .map((part: any) => typeof part?.text === "string" ? part.text : "")
+    .join("")
+    .trim();
+
+  if (!text) {
+    throw new Error(
+      `Vertex returned no text. finishReason=${candidate?.finishReason ?? "unknown"}; response=${responseText.slice(0, 1000)}`,
     );
-    
-    const data = await res.json();
-    return data.candidates?.[0]?.content?.parts?.[0]?.text || "";
-    }
+  }
+
+  return text;
+}
+
+function extractJsonArray(raw: string): any[] {
+  const cleaned = raw
+    .replace(/```(?:json)?\n?/gi, "")
+    .replace(/```/g, "")
+    .trim();
+
+  try {
+    const parsed = JSON.parse(cleaned);
+    if (Array.isArray(parsed)) return parsed;
+    if (Array.isArray(parsed?.plays)) return parsed.plays;
+    if (Array.isArray(parsed?.results)) return parsed.results;
+  } catch {
+    // Fall through to extracting the outermost array.
+  }
+
+  const start = cleaned.indexOf("[");
+  const end = cleaned.lastIndexOf("]");
+  if (start >= 0 && end > start) {
+    const parsed = JSON.parse(cleaned.slice(start, end + 1));
+    if (Array.isArray(parsed)) return parsed;
+  }
+
+  throw new Error(`No JSON array found in Gemini response: ${cleaned.slice(0, 500)}`);
+}
 
 serve(async (req) => {
     const cronHeader = req.headers.get("x-cron-secret");
@@ -155,13 +253,15 @@ serve(async (req) => {
   }
 
   let totalProcessed = 0;
+  let failedUpdates = 0;
+  const failedRegions: string[] = [];
 
   for (const region of Object.keys(byRegion)) {
     const regionArticles = byRegion[region];
 
     // Filter products relevant to this region
     const regionProducts = products?.filter(
-      (p) => p.region_relevance.includes("all") || p.region_relevance.includes(region)
+      (p) => (p.region_relevance ?? []).includes("all") || (p.region_relevance ?? []).includes(region)
     ) || [];
 
     // Sort success stories: same region first, then by product relevance
@@ -172,11 +272,11 @@ serve(async (req) => {
     }) || [];
 
     const productContext = regionProducts.map(
-      (p) => `- ${p.name} (${p.id}): ${p.description}. Use cases: ${p.use_cases.join(", ")}. Pitch: ${p.pitch_angle}. Phase: ${p.availability_phase || "ga"}`
+      (p) => `- ${p.name} (${p.id}): ${p.description}. Use cases: ${(p.use_cases ?? []).join(", ")}. Pitch: ${p.pitch_angle}. Phase: ${p.availability_phase || "ga"}`
     ).join("\n");
 
     const storiesContext = regionStories.slice(0, 30).map(
-      (s) => `- ${s.company} [${s.region}/${s.industry}] uses ${s.products.join(", ")}. ${s.metric ? "Result: " + s.metric + ". " : ""}${s.summary}`
+      (s) => `- ${s.company} [${s.region}/${s.industry}] uses ${(s.products ?? []).join(", ")}. ${s.metric ? "Result: " + s.metric + ". " : ""}${s.summary}`
     ).join("\n");
 
     const articlesContext = regionArticles.map(
@@ -265,15 +365,17 @@ serve(async (req) => {
 
     Return ONLY the JSON array. No markdown fences. No commentary.`;
 
-    const response = await callGemini(prompt);
-
-    // Parse response
-    let plays: any[];
+    let response = "";
+    let plays: any[] = [];
     try {
-      const cleaned = response.replace(/```json\n?/g, "").replace(/```\n?/g, "").trim();
-      plays = JSON.parse(cleaned);
-    } catch {
-      console.error(`Failed to parse plays for ${region}:`, response.slice(0, 200));
+      response = await callGemini(prompt);
+      plays = extractJsonArray(response);
+    } catch (error) {
+      const errorMessage = describeUnknownError(error);
+      failedRegions.push(region);
+      console.error(
+        `Failed to generate plays for ${region}: ${errorMessage}; response_preview=${response.slice(0, 500)}`,
+      );
       continue;
     }
 
@@ -299,19 +401,32 @@ serve(async (req) => {
               .from("articles")
               .update({
                 stripe_play: play.stripe_play,
-                stripe_products: play.products,
+                stripe_products: Array.isArray(play.products) ? play.products : [],
                 target_industries: targetIndustries,
                 success_story_id: storyId,
                 proof_point_text: play.proof_point || null,
               })
               .eq("id", article.id);
 
-      if (!updateErr) totalProcessed++;
+      if (updateErr) {
+        failedUpdates++;
+        console.error(
+          `Failed to update article ${article.id} for ${region}: ${describeUnknownError(updateErr)}`,
+        );
+      } else {
+        totalProcessed++;
+      }
     }
   }
 
   return new Response(
-    JSON.stringify({ success: true, processed: totalProcessed, total_articles: articles.length }),
-    { status: 200, headers: { "Content-Type": "application/json" } }
+    JSON.stringify({
+      success: failedRegions.length === 0 && failedUpdates === 0,
+      processed: totalProcessed,
+      total_articles: articles.length,
+      failed_regions: failedRegions,
+      failed_updates: failedUpdates,
+    }),
+    { status: 200, headers: { "Content-Type": "application/json" } },
   );
 });
