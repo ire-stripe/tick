@@ -4,6 +4,7 @@ import * as THREE from "three";
 import { ACTIVE_TERRITORIES, REGIONS, RegionId } from "@/lib/regions";
 import {
   isHongKongHit,
+  isIsraelHit,
   previewMarketForFeature,
   previewTerritoryDescription,
   type PreviewClickCoordinates,
@@ -25,7 +26,10 @@ const COUNTRIES_URL =
   "https://unpkg.com/three-globe/example/country-polygons/ne_110m_admin_0_countries.geojson";
 
 const DEFAULT_ALT = 1.8;
+const DEFAULT_CENTER = { lat: 30, lng: 15 };
 const FOCUS_ALT = 0.9;
+const FLY_TO_MS = 800;
+const TAP_SLOP_PX = 8;
 
 const EXTRA_TERRITORY_COUNTRIES: Record<string, string[]> = {
   benelux: ["lu"],
@@ -278,7 +282,7 @@ export const Globe3D = ({
     const controls: any = g.controls();
 
     if (activeRegion) {
-      if (resumeTimer.current) {
+      if (resumeTimer.current !== null) {
         window.clearTimeout(resumeTimer.current);
         resumeTimer.current = null;
       }
@@ -294,26 +298,30 @@ export const Globe3D = ({
           lng: r.lng,
           altitude: previewTerritory?.focusAltitude ?? FOCUS_ALT,
         },
-        800,
+        FLY_TO_MS,
       );
     } else {
       const pov = g.pointOfView();
+      const center = previewTerritories ? DEFAULT_CENTER : {
+        lat: pov.lat ?? DEFAULT_CENTER.lat,
+        lng: pov.lng ?? DEFAULT_CENTER.lng,
+      };
+      if (previewTerritories) controls.autoRotate = false;
+      g.pointOfView({ ...center, altitude: DEFAULT_ALT }, FLY_TO_MS);
 
-      g.pointOfView(
-        {
-          lat: pov.lat ?? 30,
-          lng: pov.lng ?? 15,
-          altitude: DEFAULT_ALT,
-        },
-        800,
-      );
-
-      if (resumeTimer.current) window.clearTimeout(resumeTimer.current);
+      if (resumeTimer.current !== null) window.clearTimeout(resumeTimer.current);
       resumeTimer.current = window.setTimeout(() => {
+        resumeTimer.current = null;
         const c: any = globeRef.current?.controls();
         if (c) c.autoRotate = true;
-      }, 2000);
+      }, previewTerritories ? FLY_TO_MS : 2000);
     }
+    return () => {
+      if (resumeTimer.current !== null) {
+        window.clearTimeout(resumeTimer.current);
+        resumeTimer.current = null;
+      }
+    };
   }, [activeRegion, ready, previewTerritories, previewTerritoriesById]);
 
   // Fade-in once loaded.
@@ -393,11 +401,10 @@ export const Globe3D = ({
   const legacyTooltip = !previewTerritories && activeTooltipRegion ? REGIONS[activeTooltipRegion] : null;
   const tooltipRegionMeta = previewTooltip ?? legacyTooltip;
   const tooltipCount = counts && activeTooltipRegion ? counts[activeTooltipRegion] ?? 0 : null;
-  const pinPreviewTooltip = !!(previewTooltip && activeRegion);
 
   // Keep tooltip anchored above the territory center while the globe rotates.
   useEffect(() => {
-    if (!activeTooltipRegion || !tooltipRegionMeta || pinPreviewTooltip) {
+    if (!activeTooltipRegion || !tooltipRegionMeta) {
       setTooltipPos(null);
       return;
     }
@@ -432,7 +439,7 @@ export const Globe3D = ({
     return () => {
       if (raf) cancelAnimationFrame(raf);
     };
-  }, [activeTooltipRegion, tooltipRegionMeta, previewTooltip, pinPreviewTooltip, size.w, size.h]);
+  }, [activeTooltipRegion, tooltipRegionMeta, previewTooltip, size.w, size.h]);
 
   const isFocusedTerritory = (territoryId?: RegionId | null) =>
     !!territoryId && (territoryId === hoveredTerritory || territoryId === activeRegion);
@@ -442,8 +449,10 @@ export const Globe3D = ({
 
     const territoryId = (d as CountryFeature)._territoryId;
 
-    if (territoryId && previewTerritoriesById.get(territoryId)?.outlineOnly) {
-      return isLight ? "rgba(203, 213, 225, 0.72)" : "rgba(15, 22, 40, 0.92)";
+    // Neutral slate/silver makes Israel discoverable without the availability glow.
+    if (territoryId && previewTerritoriesById.get(territoryId)?.neutralStyle) {
+      const opacity = activeRegion === territoryId ? 0.86 : hoveredTerritory === territoryId ? 0.73 : 0.55;
+      return isLight ? `rgba(63, 76, 93, ${opacity})` : `rgba(187, 199, 216, ${opacity})`;
     }
 
     // Selected → gold.
@@ -481,9 +490,9 @@ export const Globe3D = ({
       return isLight ? "rgba(148, 163, 184, 0.38)" : "rgba(30, 45, 70, 0.4)";
     }
 
-    if (previewTerritoriesById.get(territoryId)?.outlineOnly) {
-      if (isFocusedTerritory(territoryId)) return isLight ? "#475569" : "#cbd5e1";
-      return isLight ? "rgba(71, 85, 105, 0.66)" : "rgba(148, 163, 184, 0.66)";
+    if (previewTerritoriesById.get(territoryId)?.neutralStyle) {
+      if (isFocusedTerritory(territoryId)) return isLight ? "#263444" : "#f5f8fc";
+      return isLight ? "#4b586a" : "#c8d3e2";
     }
 
     // Selected → gold border.
@@ -517,6 +526,10 @@ export const Globe3D = ({
   }, []);
 
   const polygonClickRef = useRef(false);
+  const resetPreview = useCallback(() => {
+    setHoveredTerritory(null);
+    onCloseRegion?.();
+  }, [onCloseRegion]);
 
   const selectTerritory = useCallback((territoryId: RegionId) => {
     polygonClickRef.current = true;
@@ -524,26 +537,91 @@ export const Globe3D = ({
       polygonClickRef.current = false;
     }, 0);
 
-    if (territoryId === activeRegion) onCloseRegion?.();
-    else onSelectRef.current?.(territoryId);
-  }, [activeRegion, onCloseRegion]);
+    if (territoryId !== activeRegion) onSelectRef.current?.(territoryId);
+    else if (previewTerritories) resetPreview();
+    else onCloseRegion?.();
+  }, [activeRegion, onCloseRegion, previewTerritories, resetPreview]);
 
+  const handledPreviewUps = useRef(new WeakSet<Event>());
   const hongKongEnabled = previewTerritoriesById.has("hk");
-  const handlePolygonClick = useCallback((
-    polygon: object | null,
-    event?: { stopPropagation?: () => void },
+  const israelEnabled = previewTerritoriesById.has("il");
+  const handlePreviewHit = useCallback((
+    territoryId: RegionId | null,
     coords?: PreviewClickCoordinates,
+    event?: MouseEvent,
   ) => {
-    event?.stopPropagation?.();
-    const territoryId = (polygon as CountryFeature | null)?._territoryId;
+    if (event) handledPreviewUps.current.add(event);
     if (territoryId) selectTerritory(territoryId);
     else if (hongKongEnabled && isHongKongHit(coords)) selectTerritory("hk");
-  }, [hongKongEnabled, selectTerritory]);
+    else if (israelEnabled && isIsraelHit(coords)) selectTerritory("il");
+    else if (activeRegion) resetPreview();
+  }, [activeRegion, hongKongEnabled, israelEnabled, resetPreview, selectTerritory]);
 
-  const handlePreviewGlobeClick = useCallback((coords: PreviewClickCoordinates) => {
-    if (hongKongEnabled && isHongKongHit(coords)) selectTerritory("hk");
-    else onCloseRegion?.();
-  }, [hongKongEnabled, onCloseRegion, selectTerritory]);
+  const handlePolygonClick = useCallback((
+    polygon: object | null,
+    event?: MouseEvent,
+    coords?: PreviewClickCoordinates,
+  ) => {
+    event?.stopPropagation();
+    const territoryId = (polygon as CountryFeature | null)?._territoryId ?? null;
+    if (previewTerritories) handlePreviewHit(territoryId, coords, event);
+    else if (territoryId) selectTerritory(territoryId);
+  }, [handlePreviewHit, previewTerritories, selectTerritory]);
+
+  const handlePreviewGlobeClick = useCallback((coords: PreviewClickCoordinates, event: MouseEvent) => {
+    handlePreviewHit(null, coords, event);
+  }, [handlePreviewHit]);
+
+  const previewPressRef = useRef<{ pointerId: number; x: number; y: number } | null>(null);
+  const previewResetRaf = useRef<number | null>(null);
+  const cancelPreviewReset = useCallback(() => {
+    if (previewResetRaf.current !== null) {
+      cancelAnimationFrame(previewResetRaf.current);
+      previewResetRaf.current = null;
+    }
+  }, []);
+  useEffect(() => cancelPreviewReset, [activeRegion, cancelPreviewReset]);
+
+  const handlePreviewPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    // A second finger turns a tap into a gesture.
+    if (!event.isPrimary) {
+      previewPressRef.current = null;
+      return;
+    }
+    if (event.button !== 0) return;
+    cancelPreviewReset();
+    previewPressRef.current = activeRegion
+      ? { pointerId: event.pointerId, x: event.clientX, y: event.clientY }
+      : null;
+  };
+
+  const handlePreviewPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    const press = previewPressRef.current;
+    if (press?.pointerId === event.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) > TAP_SLOP_PX) {
+      previewPressRef.current = null;
+    }
+  };
+
+  const handlePreviewPointerCancel = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (previewPressRef.current?.pointerId === event.pointerId) previewPressRef.current = null;
+  };
+
+  const handlePreviewPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
+    const press = previewPressRef.current;
+    if (press?.pointerId !== event.pointerId) return;
+    previewPressRef.current = null;
+    if (event.button !== 0 || Math.hypot(event.clientX - press.x, event.clientY - press.y) > TAP_SLOP_PX) return;
+
+    const released = event.nativeEvent;
+    // globe.gl drops empty hits. Its real hits forward this same pointerup event
+    // on the next animation frame, so wait until the following frame to reset.
+    previewResetRaf.current = requestAnimationFrame(() => {
+      previewResetRaf.current = requestAnimationFrame(() => {
+        previewResetRaf.current = null;
+        if (!handledPreviewUps.current.has(released)) resetPreview();
+      });
+    });
+  };
 
   const pressRef = useRef<{
     x: number;
@@ -685,6 +763,11 @@ export const Globe3D = ({
       className="relative w-full h-full overflow-hidden"
       onPointerDown={previewTerritories ? undefined : handlePointerDown}
       onPointerUp={previewTerritories ? undefined : handlePointerUp}
+      onPointerDownCapture={previewTerritories ? handlePreviewPointerDown : undefined}
+      onPointerMoveCapture={previewTerritories ? handlePreviewPointerMove : undefined}
+      onPointerUpCapture={previewTerritories ? handlePreviewPointerUp : undefined}
+      onPointerCancelCapture={previewTerritories ? handlePreviewPointerCancel : undefined}
+      onPointerLeave={previewTerritories ? handlePreviewPointerCancel : undefined}
       style={{
         opacity: ready ? 1 : 0,
         transition: "opacity 500ms ease-out",
@@ -740,7 +823,7 @@ export const Globe3D = ({
           onGlobeReady={() => {
             const g = globeRef.current;
             if (!g) return;
-            g.pointOfView({ lat: 30, lng: 15, altitude: DEFAULT_ALT }, 0);
+            g.pointOfView({ ...DEFAULT_CENTER, altitude: DEFAULT_ALT }, 0);
           }}
         />
       )}
@@ -750,15 +833,15 @@ export const Globe3D = ({
           Map outlines unavailable. Use the arrow keys to browse regions.
         </p>
       )}
-      {previewTooltip && (pinPreviewTooltip || tooltipPos) && (
+      {previewTooltip && tooltipPos && (
         <div
           aria-hidden="true"
           className="pointer-events-none absolute z-50 w-max rounded-md border border-border bg-slate-950/95 px-3 py-2 text-center text-[11px] leading-relaxed text-white shadow-lg"
           style={{
             maxWidth: "min(270px, calc(100% - 24px))",
-            left: pinPreviewTooltip ? "50%" : tooltipPos?.x,
-            top: pinPreviewTooltip ? "0.5rem" : tooltipPos?.y,
-            transform: pinPreviewTooltip ? "translateX(-50%)" : "translate(-50%, -100%)",
+            left: tooltipPos.x,
+            top: tooltipPos.y,
+            transform: "translate(-50%, -100%)",
           }}
         >
           <div className="font-semibold">{previewTooltip.name}</div>

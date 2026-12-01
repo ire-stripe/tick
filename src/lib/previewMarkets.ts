@@ -111,7 +111,7 @@ export type PreviewTerritory = {
   lng: number;
   focusAltitude?: number;
   markets: readonly PreviewMarket[];
-  outlineOnly: boolean;
+  neutralStyle: boolean;
 };
 
 type Focus = readonly [lat: number, lng: number, altitude?: number];
@@ -125,14 +125,14 @@ function requireMarket(id: string): PreviewMarket {
 
 function group(id: string, name: string, ids: readonly string[], focus: Focus): PreviewTerritory {
   const [lat, lng, focusAltitude] = focus;
-  return { id, name, lat, lng, focusAltitude, markets: ids.map(requireMarket), outlineOnly: false };
+  return { id, name, lat, lng, focusAltitude, markets: ids.map(requireMarket), neutralStyle: false };
 }
 
 function country(id: string): PreviewTerritory {
   const market = requireMarket(id);
   return {
     id, name: market.name, lat: market.lat, lng: market.lng,
-    markets: [market], outlineOnly: market.availability === "not-listed",
+    markets: [market], neutralStyle: market.availability === "not-listed",
   };
 }
 
@@ -181,4 +181,13 @@ export function isHongKongHit(coords?: PreviewClickCoordinates) {
   const lngDelta = ((coords.lng - hongKong.lng + 540) % 360) - 180;
   const latScale = Math.cos(hongKong.lat * Math.PI / 180);
   return Math.hypot(coords.lat - hongKong.lat, lngDelta * latScale) <= 3.2;
+}
+
+// A narrow hit margin around Israel's existing outline, not a rendered marker.
+// Never overrides a click on another selectable polygon.
+export function isIsraelHit(coords?: PreviewClickCoordinates) {
+  if (!coords) return false;
+  const lngDelta = ((coords.lng - 34.9 + 540) % 360) - 180;
+  // A taller than wide margin follows the country's north–south shape.
+  return Math.hypot((coords.lat - 31.4) / 2.8, lngDelta / 1.45) <= 1;
 }
