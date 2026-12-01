@@ -1,0 +1,133 @@
+import { useEffect, useState, type KeyboardEvent } from "react";
+import { GlobalTicker, type TickerHeadline } from "@/components/GlobalTicker";
+import { Globe3D } from "@/components/Globe3D";
+import { StarField } from "@/components/StarField";
+import { loadPreviewHeadlines } from "@/lib/previewTicker";
+import { ACTIVE_TERRITORIES, REGIONS, type RegionId } from "@/lib/regions";
+
+const REGIONS_IN_ORDER = ACTIVE_TERRITORIES.map(({ id }) => id);
+
+function PanelPreview({ type }: { type: "brief" | "takeaways" }) {
+  const brief = type === "brief";
+  const title = brief ? "Today’s Brief" : "Takeaways";
+  const placement = brief ? "left-5 w-[300px] 2xl:left-6" : "right-5 w-[340px] 2xl:right-6";
+
+  return (
+    <aside
+      aria-label={`${title} — coming soon`}
+      className={`absolute top-1/2 z-20 hidden -translate-y-1/2 select-none xl:block ${placement}`}
+    >
+      <div className="rounded-3xl border border-border/80 bg-background/55 p-4 shadow-xl backdrop-blur-md">
+        <div className="flex items-baseline justify-between gap-3">
+          <h2 className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+            {title}
+          </h2>
+          <span className="text-[10px] text-muted-foreground/90">Coming soon</span>
+        </div>
+        <div aria-hidden="true" className="mt-2">
+          <div className="h-2 w-[56%] rounded-full bg-muted-foreground/10" />
+          <div className="mt-4 space-y-2.5">
+            {[0, 1].map((row) => (
+              <div key={row} className="flex gap-3 rounded-2xl border border-border/70 bg-muted/[.15] p-3">
+                {brief && <div className="mt-0.5 h-3 w-3 shrink-0 rounded bg-muted-foreground/[.12]" />}
+                <div className="min-w-0 flex-1 space-y-2">
+                  <div className={`h-3 rounded-full bg-muted-foreground/20 ${row === 0 ? "w-3/5" : "w-4/5"}`} />
+                  <div className="h-2 w-[85%] rounded-full bg-muted-foreground/10" />
+                  <div className="h-2 w-[55%] rounded-full bg-muted-foreground/10" />
+                  {!brief && (
+                    <div className="flex gap-2 pt-1">
+                      <div className="h-4 w-14 rounded-full border border-border/80" />
+                      <div className="h-4 w-16 rounded-full border border-border/80" />
+                    </div>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </aside>
+  );
+}
+
+export default function GlobePreview() {
+  const [activeRegion, setActiveRegion] = useState<RegionId | null>(null);
+  const [feed, setFeed] = useState<{ headlines: TickerHeadline[]; refreshedAt: number } | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadPreviewHeadlines(controller.signal).then((headlines) => {
+      if (!controller.signal.aborted && headlines.length > 0) {
+        setFeed({ headlines, refreshedAt: Date.now() });
+      }
+    });
+    return () => controller.abort();
+  }, []);
+
+  const handleGlobeKeys = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "Escape") {
+      setActiveRegion(null);
+      return;
+    }
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    const step = event.key === "ArrowRight" ? 1 : -1;
+    event.preventDefault();
+    setActiveRegion((current) => {
+      if (REGIONS_IN_ORDER.length === 0) return null;
+      const index = current ? REGIONS_IN_ORDER.indexOf(current) : -1;
+      if (index === -1) return REGIONS_IN_ORDER[step === 1 ? 0 : REGIONS_IN_ORDER.length - 1];
+      return REGIONS_IN_ORDER[(index + step + REGIONS_IN_ORDER.length) % REGIONS_IN_ORDER.length];
+    });
+  };
+
+  return (
+    <div className="relative flex h-screen flex-col supports-[height:100svh]:h-[100svh] overflow-hidden bg-background text-foreground">
+      <StarField />
+      <header className="relative z-10 shrink-0 px-4 pb-2 pt-4 text-center">
+        <h1 className="font-serifDisplay text-4xl lowercase leading-none md:text-5xl">tick.</h1>
+        <p className="mt-2 text-[11px] tracking-[0.15em] text-foreground/80">
+          Get the latest fintech news in 5 minutes.
+        </p>
+        <p className="mt-2 text-balance text-[10px] font-semibold uppercase tracking-[0.15em] text-muted-foreground">
+          Globe preview · More coming soon
+        </p>
+      </header>
+
+      <main className="relative z-10 flex min-h-0 flex-1 items-center justify-center px-4">
+        <PanelPreview type="brief" />
+        <PanelPreview type="takeaways" />
+
+        <p id="globe-preview-keys" className="sr-only">
+          Use the left and right arrow keys to focus a region. Press Escape to return to the rotating globe.
+        </p>
+        <div
+          role="group"
+          aria-label="Interactive globe"
+          aria-describedby="globe-preview-keys"
+          tabIndex={0}
+          onKeyDown={handleGlobeKeys}
+          className="relative h-full w-full rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary/70"
+        >
+          <Globe3D
+            activeRegion={activeRegion}
+            onSelectRegion={setActiveRegion}
+            onCloseRegion={() => setActiveRegion(null)}
+          />
+        </div>
+        <p role="status" className="sr-only">
+          {activeRegion ? `${REGIONS[activeRegion].name} selected` : "Globe overview"}
+        </p>
+      </main>
+
+      <footer className="relative z-10 shrink-0">
+        <GlobalTicker headlines={feed?.headlines ?? []} interactive={false} />
+        {feed && (
+          <p className="py-1.5 text-center text-[10px] text-muted-foreground">
+            Last refreshed: {Math.max(1, Math.floor((Date.now() - feed.refreshedAt) / 60000))} min ago
+          </p>
+        )}
+      </footer>
+    </div>
+  );
+}

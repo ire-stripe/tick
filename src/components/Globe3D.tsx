@@ -5,7 +5,7 @@ import { ACTIVE_TERRITORIES, REGIONS, RegionId } from "@/lib/regions";
 import { AmbientHeadlines, AmbientItem } from "./AmbientHeadlines";
 
 interface Props {
-  counts: Record<string, number>;
+  counts?: Record<string, number>;
   activeRegion?: RegionId | null;
   onSelectRegion?: (id: RegionId) => void;
   onCloseRegion?: () => void;
@@ -58,7 +58,7 @@ export const Globe3D = ({
   activeRegion = null,
   onSelectRegion,
   onCloseRegion,
-  ambientHeadlines = [],
+  ambientHeadlines,
   enabledRegions,
 }: Props) => {
   const enabledSet = useMemo(
@@ -350,7 +350,7 @@ export const Globe3D = ({
 
   const activeTooltipRegion = hoveredTerritory;
   const tooltipRegionMeta = activeTooltipRegion ? REGIONS[activeTooltipRegion] : null;
-  const tooltipCount = activeTooltipRegion ? counts[activeTooltipRegion] ?? 0 : 0;
+  const tooltipCount = counts && activeTooltipRegion ? counts[activeTooltipRegion] ?? 0 : null;
 
   // Keep tooltip anchored above the territory center while the globe rotates.
   useEffect(() => {
@@ -698,8 +698,8 @@ export const Globe3D = ({
         >
           <span>
             {tooltipRegionMeta.name}{" "}
-            <span className="ml-0.5">{tooltipRegionMeta.flags}</span> ·{" "}
-            {tooltipCount} {tooltipCount === 1 ? "story" : "stories"}
+            <span className="ml-0.5">{tooltipRegionMeta.flags}</span>
+            {tooltipCount !== null && <> · {tooltipCount} {tooltipCount === 1 ? "story" : "stories"}</>}
           </span>
           <div
             className="absolute left-1/2 top-full h-2 w-2 -translate-x-1/2 -translate-y-1/2 rotate-45 border-b border-r border-border bg-slate-950/95"
@@ -708,11 +708,13 @@ export const Globe3D = ({
         </div>
       )}
 
-      <AmbientHeadlines
-        globeRef={globeRef}
-        items={ambientHeadlines}
-        hidden={!!activeRegion}
-      />
+      {ambientHeadlines && (
+        <AmbientHeadlines
+          globeRef={globeRef}
+          items={ambientHeadlines}
+          hidden={!!activeRegion}
+        />
+      )}
     </div>
   );
 };

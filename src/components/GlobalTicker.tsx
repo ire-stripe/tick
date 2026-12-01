@@ -1,14 +1,15 @@
-import { useEffect, useRef, useState } from "react";
-
-interface Headline {
+export interface TickerHeadline {
   id: string;
   title: string;
-  url: string;
+  url?: string;
   is_breaking: boolean;
 }
 
-export const GlobalTicker = ({ headlines }: { headlines: Headline[] }) => {
-  const fallback: Headline[] = Array.from({ length: 6 }, (_, i) => ({
+export const GlobalTicker = ({ headlines, interactive = true }: {
+  headlines: TickerHeadline[];
+  interactive?: boolean;
+}) => {
+  const fallback: TickerHeadline[] = Array.from({ length: 6 }, (_, i) => ({
     id: `fallback-${i}`,
     title: "The city sleeps. Check back later.",
     url: "#",
@@ -27,7 +28,7 @@ export const GlobalTicker = ({ headlines }: { headlines: Headline[] }) => {
         </span>
 
         <div className="ticker-viewport flex-1 overflow-hidden select-none">
-          <div className="ticker-track flex gap-8 whitespace-nowrap w-max">
+          <div className={`ticker-track flex gap-8 whitespace-nowrap w-max${interactive ? "" : " ticker-readonly"}`}>
             {loop.map((h, i) => {
               const content = (
                 <>
@@ -41,10 +42,12 @@ export const GlobalTicker = ({ headlines }: { headlines: Headline[] }) => {
 
               const className = isFallback
                 ? "text-sm text-muted-foreground"
-                : "text-sm text-foreground/90 hover:text-primary transition-colors";
+                : interactive
+                  ? "text-sm text-foreground/90 hover:text-primary transition-colors"
+                  : "text-sm text-foreground/90";
 
-              return isFallback ? (
-                <span key={`${h.id}-${i}`} className={className}>
+              return isFallback || !interactive || !h.url ? (
+                <span key={`${h.id}-${i}`} className={className} aria-hidden={!interactive && i >= source.length || undefined}>
                   {content}
                 </span>
               ) : (

@@ -1,8 +1,9 @@
 import { createRoot } from "react-dom/client";
-import App from "./App.tsx";
+import GlobePreview from "./pages/GlobePreview.tsx";
 import "./index.css";
-import { applyTheme, loadSettings } from "@/lib/userSettings";
+import { applyTheme } from "@/lib/userSettings";
 
-applyTheme(loadSettings().theme);
+// This branch ships only the globe preview; the full app stays on its own branch.
+applyTheme("dark");
 
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")!).render(<GlobePreview />);

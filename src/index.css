@@ -228,7 +228,7 @@ canvas {
   contain: layout paint;
 }
 
-.ticker-track:hover {
+.ticker-track:not(.ticker-readonly):hover {
   animation-play-state: paused;
 }
 
