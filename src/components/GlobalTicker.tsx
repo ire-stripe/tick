@@ -26,7 +26,7 @@ export const GlobalTicker = ({ headlines }: { headlines: Headline[] }) => {
           BREAKING NEWS
         </span>
 
-        <div className="flex-1 overflow-hidden select-none">
+        <div className="ticker-viewport flex-1 overflow-hidden select-none">
           <div className="ticker-track flex gap-8 whitespace-nowrap w-max">
             {loop.map((h, i) => {
               const content = (

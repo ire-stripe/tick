@@ -169,6 +169,57 @@ canvas {
   to { transform: translateX(0); opacity: 1; }
 }
 
+.ticker-viewport {
+  --ticker-fade: clamp(12px, 3vw, 42px);
+  --ticker-edge-mask: linear-gradient(
+    to right,
+    transparent,
+    #000 var(--ticker-fade),
+    #000 calc(100% - var(--ticker-fade)),
+    transparent
+  );
+  position: relative;
+  min-width: 0;
+  -webkit-mask-image: var(--ticker-edge-mask);
+  mask-image: var(--ticker-edge-mask);
+}
+
+/* Stationary blur over the moving headlines, without blocking their links. */
+.ticker-viewport::before,
+.ticker-viewport::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  z-index: 1;
+  width: min(20px, var(--ticker-fade));
+  pointer-events: none;
+  -webkit-backdrop-filter: blur(1.5px);
+  backdrop-filter: blur(1.5px);
+  -webkit-mask-image: var(--ticker-blur-mask);
+  mask-image: var(--ticker-blur-mask);
+}
+
+.ticker-viewport::before {
+  left: 0;
+  --ticker-blur-mask: linear-gradient(to right, #000, transparent);
+}
+
+.ticker-viewport::after {
+  right: 0;
+  --ticker-blur-mask: linear-gradient(to left, #000, transparent);
+}
+
+/* Keep the full headline and its focus ring legible during keyboard navigation. */
+.ticker-viewport:has(:focus-visible) {
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+.ticker-viewport:has(:focus-visible)::before,
+.ticker-viewport:has(:focus-visible)::after {
+  content: none;
+}
+
 .ticker-track {
   animation: ticker-scroll 70s linear infinite;
   will-change: transform;

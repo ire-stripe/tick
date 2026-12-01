@@ -404,9 +404,6 @@ const Index = () => {
   return (
     <div className="h-screen flex flex-col overflow-hidden relative bg-background text-foreground">
       <StarField burstKey={burstKey} />
-      <p className="pointer-events-none absolute left-3 top-4 z-30 rounded-md border border-border bg-card/90 px-2.5 py-1 font-serifDisplay text-sm leading-tight text-foreground shadow-sm sm:left-5 sm:px-3 sm:text-base">
-        Coming soon
-      </p>
         <div
           className="fixed z-[60] flex items-center gap-2"
           style={{ top: 16, right: 20 }}
@@ -437,6 +434,9 @@ const Index = () => {
         <h1 className="font-serifDisplay text-4xl md:text-5xl leading-none lowercase">
           tick.
         </h1>
+        <p className="mx-auto mt-2 max-w-[46rem] text-balance px-4 font-serifDisplay text-lg leading-tight text-foreground sm:mt-3 sm:text-xl lg:text-2xl">
+          tick. is currently under development and will be available soon!
+        </p>
         <p className="mt-2 text-[11px] text-foreground/80 tracking-[0.15em]">
           Get the latest fintech news in 5 minutes.
         </p>
