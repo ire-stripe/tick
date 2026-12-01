@@ -404,6 +404,9 @@ const Index = () => {
   return (
     <div className="h-screen flex flex-col overflow-hidden relative bg-background text-foreground">
       <StarField burstKey={burstKey} />
+      <p className="pointer-events-none absolute left-3 top-4 z-30 rounded-md border border-border bg-card/90 px-2.5 py-1 font-serifDisplay text-sm leading-tight text-foreground shadow-sm sm:left-5 sm:px-3 sm:text-base">
+        Coming soon
+      </p>
         <div
           className="fixed z-[60] flex items-center gap-2"
           style={{ top: 16, right: 20 }}
