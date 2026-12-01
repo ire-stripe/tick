@@ -100,18 +100,27 @@ export default function GlobePreview() {
   return (
     <div className="relative flex h-screen flex-col supports-[height:100svh]:h-[100svh] overflow-hidden bg-background text-foreground">
       <StarField />
-      <button
-        type="button"
-        onClick={toggleTheme}
-        aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
-        className="absolute right-3 top-4 z-[60] flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring sm:right-5"
-      >
-        {theme === "dark" ? <Sun aria-hidden="true" className="h-5 w-5" /> : <Moon aria-hidden="true" className="h-5 w-5" />}
-      </button>
       <header className="relative z-10 shrink-0 px-4 pb-2 pt-4 text-center">
+        <div className="preview-header-actions">
+          <a
+            className="preview-learn-more"
+            href="https://docs.google.com/document/d/19yGraVKpTpBIMlNvSQ7l97hAduZLTklcCDq100Z75NY/edit"
+            referrerPolicy="no-referrer"
+          >
+            Learn More
+          </a>
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+            className="flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {theme === "dark" ? <Sun aria-hidden="true" className="h-5 w-5" /> : <Moon aria-hidden="true" className="h-5 w-5" />}
+          </button>
+        </div>
         <h1 className="font-serifDisplay text-4xl lowercase leading-none md:text-5xl">tick.</h1>
         <p className="mt-2 text-[11px] tracking-[0.15em] text-foreground/80">
-          Get the latest fintech news in 5 minutes.
+          Made for AI Seller Orchestration.
         </p>
         <p className="mt-2 text-balance text-[10px] font-semibold uppercase tracking-[0.15em] text-muted-foreground">
           Globe preview · More coming soon
