@@ -10,6 +10,8 @@ import { applyTheme, type ThemePref } from "@/lib/userSettings";
 const TERRITORY_IDS = PREVIEW_TERRITORIES.map(({ id }) => id);
 const TERRITORIES_BY_ID = new Map(PREVIEW_TERRITORIES.map((territory) => [territory.id, territory]));
 const THEME_KEY = "tick.preview.theme";
+const TICK_EXPLAINER_URL =
+  "https://docs.google.com/document/d/19yGraVKpTpBIMlNvSQ7l97hAduZLTklcCDq100Z75NY/edit";
 
 function readPreviewTheme(): ThemePref {
   try {
@@ -17,6 +19,23 @@ function readPreviewTheme(): ThemePref {
   } catch {
     return "dark";
   }
+}
+
+function LearnMoreLink({ panelTitle }: { panelTitle?: string }) {
+  return (
+    <a
+      className={panelTitle ? "preview-learn-more preview-panel-learn-more" : "preview-learn-more"}
+      href={TICK_EXPLAINER_URL}
+      target="_blank"
+      rel="noopener noreferrer"
+      referrerPolicy="no-referrer"
+    >
+      Learn More
+      <span className="sr-only">
+        {panelTitle ? ` about tick. from ${panelTitle} (opens in a new tab)` : " about tick. (opens in a new tab)"}
+      </span>
+    </a>
+  );
 }
 
 function PanelPreview({ type }: { type: "brief" | "takeaways" }) {
@@ -27,7 +46,7 @@ function PanelPreview({ type }: { type: "brief" | "takeaways" }) {
   return (
     <aside
       aria-label={`${title} — coming soon`}
-      className={`absolute top-1/2 z-20 hidden -translate-y-1/2 select-none xl:block ${placement}`}
+      className={`preview-side-panel absolute top-1/2 z-20 hidden -translate-y-1/2 select-none xl:block ${placement}`}
     >
       <div className="rounded-3xl border border-border/80 bg-background/55 p-4 shadow-xl backdrop-blur-md">
         <div className="flex items-baseline justify-between gap-3">
@@ -57,6 +76,9 @@ function PanelPreview({ type }: { type: "brief" | "takeaways" }) {
             ))}
           </div>
         </div>
+      </div>
+      <div className="preview-panel-overlay rounded-3xl">
+        <LearnMoreLink panelTitle={title} />
       </div>
     </aside>
   );
@@ -102,13 +124,7 @@ export default function GlobePreview() {
       <StarField />
       <header className="relative z-10 shrink-0 px-4 pb-2 pt-4 text-center">
         <div className="preview-header-actions">
-          <a
-            className="preview-learn-more"
-            href="https://docs.google.com/document/d/19yGraVKpTpBIMlNvSQ7l97hAduZLTklcCDq100Z75NY/edit"
-            referrerPolicy="no-referrer"
-          >
-            Learn More
-          </a>
+          <LearnMoreLink />
           <button
             type="button"
             onClick={toggleTheme}

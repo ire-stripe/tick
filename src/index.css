@@ -188,9 +188,55 @@ canvas {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .preview-learn-more:not(:hover):not(:focus-visible) {
+  .preview-header-actions .preview-learn-more:not(:hover):not(:focus-visible) {
     animation: preview-learn-more-pulse 2.3s ease-in-out 2;
   }
+}
+
+/* The scrim and link overlay the panel without changing its layout. Only the
+   link receives pointer events; opacity keeps it available to keyboard users. */
+.preview-panel-overlay {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  opacity: var(--preview-panel-overlay-opacity, 0);
+  pointer-events: none;
+}
+
+.preview-panel-overlay::before {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  border-radius: inherit;
+  background: rgb(0 0 0 / 0.18);
+}
+
+.preview-panel-learn-more {
+  position: relative;
+  pointer-events: var(--preview-panel-link-events, none);
+  background: linear-gradient(hsl(var(--primary) / 0.12), hsl(var(--primary) / 0.12)), hsl(var(--card));
+}
+
+.preview-panel-learn-more:hover {
+  background: linear-gradient(hsl(var(--primary) / 0.20), hsl(var(--primary) / 0.20)), hsl(var(--card));
+}
+
+.preview-panel-overlay:has(.preview-panel-learn-more:focus-visible) {
+  --preview-panel-overlay-opacity: 1;
+  --preview-panel-link-events: auto;
+}
+
+@media (any-hover: hover) {
+  .preview-side-panel:hover {
+    --preview-panel-overlay-opacity: 1;
+    --preview-panel-link-events: auto;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .preview-panel-overlay { transition: opacity 200ms ease-out; }
 }
 
 @keyframes marquee {
