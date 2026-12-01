@@ -21,19 +21,17 @@ function readPreviewTheme(): ThemePref {
   }
 }
 
-function LearnMoreLink({ panelTitle }: { panelTitle?: string }) {
+function LearnMoreLink() {
   return (
     <a
-      className={panelTitle ? "preview-learn-more preview-panel-learn-more" : "preview-learn-more"}
+      className="preview-learn-more"
       href={TICK_EXPLAINER_URL}
       target="_blank"
       rel="noopener noreferrer"
       referrerPolicy="no-referrer"
     >
       Learn More
-      <span className="sr-only">
-        {panelTitle ? ` about tick. from ${panelTitle} (opens in a new tab)` : " about tick. (opens in a new tab)"}
-      </span>
+      <span className="sr-only"> about tick. (opens in a new tab)</span>
     </a>
   );
 }
@@ -77,9 +75,16 @@ function PanelPreview({ type }: { type: "brief" | "takeaways" }) {
           </div>
         </div>
       </div>
-      <div className="preview-panel-overlay rounded-3xl">
-        <LearnMoreLink panelTitle={title} />
-      </div>
+      <a
+        className="preview-panel-overlay rounded-3xl"
+        href={TICK_EXPLAINER_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        referrerPolicy="no-referrer"
+        aria-label={`Learn More about tick. from ${title} (opens in a new tab)`}
+      >
+        <span className="preview-learn-more preview-panel-learn-more" aria-hidden="true">Learn More</span>
+      </a>
     </aside>
   );
 }
