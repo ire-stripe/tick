@@ -3,12 +3,12 @@ import { Moon, Sun } from "lucide-react";
 import { GlobalTicker } from "@/components/GlobalTicker";
 import { Globe3D } from "@/components/Globe3D";
 import { StarField } from "@/components/StarField";
-import { availabilityLabel, PREVIEW_MARKETS } from "@/lib/previewMarkets";
+import { PREVIEW_TERRITORIES, previewTerritoryDescription } from "@/lib/previewMarkets";
 import { type RegionId } from "@/lib/regions";
 import { applyTheme, type ThemePref } from "@/lib/userSettings";
 
-const MARKET_IDS = PREVIEW_MARKETS.map(({ id }) => id);
-const MARKETS_BY_ID = new Map(PREVIEW_MARKETS.map((market) => [market.id, market]));
+const TERRITORY_IDS = PREVIEW_TERRITORIES.map(({ id }) => id);
+const TERRITORIES_BY_ID = new Map(PREVIEW_TERRITORIES.map((territory) => [territory.id, territory]));
 const THEME_KEY = "tick.preview.theme";
 
 function readPreviewTheme(): ThemePref {
@@ -65,8 +65,8 @@ function PanelPreview({ type }: { type: "brief" | "takeaways" }) {
 export default function GlobePreview() {
   const [activeRegion, setActiveRegion] = useState<RegionId | null>(null);
   const [theme, setTheme] = useState<ThemePref>(readPreviewTheme);
-  const market = activeRegion ? MARKETS_BY_ID.get(activeRegion) : undefined;
-  const marketStatus = availabilityLabel(market?.availability);
+  const territory = activeRegion ? TERRITORIES_BY_ID.get(activeRegion) : undefined;
+  const territoryDescription = territory ? previewTerritoryDescription(territory) : null;
 
   useLayoutEffect(() => applyTheme(theme), [theme]);
 
@@ -90,10 +90,10 @@ export default function GlobePreview() {
     const step = event.key === "ArrowRight" ? 1 : -1;
     event.preventDefault();
     setActiveRegion((current) => {
-      if (MARKET_IDS.length === 0) return null;
-      const index = current ? MARKET_IDS.indexOf(current) : -1;
-      if (index === -1) return MARKET_IDS[step === 1 ? 0 : MARKET_IDS.length - 1];
-      return MARKET_IDS[(index + step + MARKET_IDS.length) % MARKET_IDS.length];
+      if (TERRITORY_IDS.length === 0) return null;
+      const index = current ? TERRITORY_IDS.indexOf(current) : -1;
+      if (index === -1) return TERRITORY_IDS[step === 1 ? 0 : TERRITORY_IDS.length - 1];
+      return TERRITORY_IDS[(index + step + TERRITORY_IDS.length) % TERRITORY_IDS.length];
     });
   };
 
@@ -123,7 +123,7 @@ export default function GlobePreview() {
         <PanelPreview type="takeaways" />
 
         <p id="globe-preview-keys" className="sr-only">
-          Use the left and right arrow keys to focus a country or region. Press Escape to return to the rotating globe.
+          Use the left and right arrow keys to browse regions and markets. Press Escape to return to the rotating globe.
         </p>
         <div
           role="group"
@@ -134,14 +134,14 @@ export default function GlobePreview() {
           className="relative h-full w-full rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary/70"
         >
           <Globe3D
-            previewMarkets={PREVIEW_MARKETS}
+            previewTerritories={PREVIEW_TERRITORIES}
             activeRegion={activeRegion}
             onSelectRegion={setActiveRegion}
             onCloseRegion={() => setActiveRegion(null)}
           />
         </div>
         <p role="status" className="sr-only">
-          {market ? `${market.name} selected${marketStatus ? ` — ${marketStatus}` : ""}` : "Globe overview"}
+          {territory ? `${territory.name} selected${territoryDescription ? ` — ${territoryDescription}` : ""}` : "Globe overview"}
         </p>
       </main>
 

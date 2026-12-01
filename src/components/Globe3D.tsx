@@ -2,7 +2,13 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import Globe, { GlobeMethods } from "react-globe.gl";
 import * as THREE from "three";
 import { ACTIVE_TERRITORIES, REGIONS, RegionId } from "@/lib/regions";
-import { availabilityLabel, previewMarketForFeature, previewMarketMarkers, type PreviewMarket } from "@/lib/previewMarkets";
+import {
+  isHongKongHit,
+  previewMarketForFeature,
+  previewTerritoryDescription,
+  type PreviewClickCoordinates,
+  type PreviewTerritory,
+} from "@/lib/previewMarkets";
 import { AmbientHeadlines, AmbientItem } from "./AmbientHeadlines";
 
 interface Props {
@@ -12,7 +18,7 @@ interface Props {
   onCloseRegion?: () => void;
   ambientHeadlines?: AmbientItem[];
   enabledRegions?: string[];
-  previewMarkets?: readonly PreviewMarket[];
+  previewTerritories?: readonly PreviewTerritory[];
 }
 
 const COUNTRIES_URL =
@@ -62,7 +68,7 @@ export const Globe3D = ({
   onCloseRegion,
   ambientHeadlines,
   enabledRegions,
-  previewMarkets,
+  previewTerritories,
 }: Props) => {
   const enabledSet = useMemo(
     () => (enabledRegions ? new Set(enabledRegions) : null),
@@ -103,16 +109,23 @@ export const Globe3D = ({
     onSelectRef.current = onSelectRegion;
   }, [onSelectRegion]);
 
-  const marketsById = useMemo(
-    () => new Map(previewMarkets?.map((market) => [market.id, market])),
-    [previewMarkets],
+  const previewTerritoriesById = useMemo(
+    () => new Map(previewTerritories?.map((territory) => [territory.id, territory])),
+    [previewTerritories],
   );
-  const previewMarketIds = useMemo(() => new Set(marketsById.keys()), [marketsById]);
+  const previewMarketToTerritory = useMemo(() => {
+    const index = new Map<string, RegionId>();
+    for (const territory of previewTerritories ?? []) {
+      for (const market of territory.markets) index.set(market.id, territory.id);
+    }
+    return index;
+  }, [previewTerritories]);
+  const previewMarketIds = useMemo(() => new Set(previewMarketToTerritory.keys()), [previewMarketToTerritory]);
   const territoryIndexById = useMemo(() => {
     const m = new Map<string, number>();
-    (previewMarkets ?? ACTIVE_TERRITORIES).forEach((t, i) => m.set(t.id, i));
+    (previewTerritories ?? ACTIVE_TERRITORIES).forEach((t, i) => m.set(t.id, i));
     return m;
-  }, [previewMarkets]);
+  }, [previewTerritories]);
 
   const countryToTerritory = useMemo(() => {
     const m = new Map<string, RegionId>();
@@ -135,8 +148,9 @@ export const Globe3D = ({
   const polygonData = useMemo(
     () =>
       countries.map((feature) => {
-        if (previewMarkets) {
-          return { ...feature, _territoryId: previewMarketForFeature(feature.properties, previewMarketIds) };
+        if (previewTerritories) {
+          const marketId = previewMarketForFeature(feature.properties, previewMarketIds);
+          return { ...feature, _territoryId: marketId ? previewMarketToTerritory.get(marketId) ?? null : null };
         }
         const iso = feature.properties?.ISO_A2?.toLowerCase();
         let territoryId: RegionId | null = null;
@@ -158,14 +172,8 @@ export const Globe3D = ({
 
         return { ...feature, _territoryId: territoryId };
       }),
-    [countries, countryToTerritory, enabledSet, previewMarkets, previewMarketIds],
+    [countries, countryToTerritory, enabledSet, previewTerritories, previewMarketIds, previewMarketToTerritory],
   );
-
-  const marketPoints = useMemo(() => {
-    if (!previewMarkets) return [];
-    const covered = new Set(polygonData.flatMap(({ _territoryId }) => _territoryId ? [_territoryId] : []));
-    return previewMarketMarkers(previewMarkets, covered).map((market) => ({ ...market, _territoryId: market.id }));
-  }, [polygonData, previewMarkets]);
 
   useLayoutEffect(() => {
     const el = containerRef.current;
@@ -183,7 +191,7 @@ export const Globe3D = ({
   useEffect(() => {
     let cancelled = false;
     const controller = new AbortController();
-    const timeout = previewMarkets ? window.setTimeout(() => controller.abort(), 8000) : undefined;
+    const timeout = previewTerritories ? window.setTimeout(() => controller.abort(), 8000) : undefined;
 
     fetch(COUNTRIES_URL, { signal: controller.signal })
       .then((r) => {
@@ -194,7 +202,7 @@ export const Globe3D = ({
         if (!cancelled && Array.isArray(d?.features)) setCountries(d.features as CountryFeature[]);
       })
       .catch(() => {
-        // In the preview, the market markers still work without boundary data.
+        // The preview still supports keyboard selection if the map outlines fail to load.
       })
       .finally(() => {
         window.clearTimeout(timeout);
@@ -206,7 +214,7 @@ export const Globe3D = ({
       window.clearTimeout(timeout);
       controller.abort();
     };
-  }, [previewMarkets]);
+  }, [previewTerritories]);
 
   // Re-render the globe color functions often enough for the subtle territory
   // border pulse. This is intentionally lightweight: only territory polygons use
@@ -275,7 +283,8 @@ export const Globe3D = ({
         resumeTimer.current = null;
       }
 
-      const r = previewMarkets ? marketsById.get(activeRegion) : REGIONS[activeRegion];
+      const previewTerritory = previewTerritoriesById.get(activeRegion);
+      const r = previewTerritories ? previewTerritory : REGIONS[activeRegion];
       if (!r) return;
       controls.autoRotate = false;
 
@@ -283,7 +292,7 @@ export const Globe3D = ({
         {
           lat: r.lat,
           lng: r.lng,
-          altitude: FOCUS_ALT,
+          altitude: previewTerritory?.focusAltitude ?? FOCUS_ALT,
         },
         800,
       );
@@ -305,15 +314,15 @@ export const Globe3D = ({
         if (c) c.autoRotate = true;
       }, 2000);
     }
-  }, [activeRegion, ready, previewMarkets, marketsById]);
+  }, [activeRegion, ready, previewTerritories, previewTerritoriesById]);
 
   // Fade-in once loaded.
   useEffect(() => {
-    if (size.w > 0 && (countries.length > 0 || (previewMarkets && geographySettled))) {
+    if (size.w > 0 && (countries.length > 0 || (previewTerritories && geographySettled))) {
       const t = window.setTimeout(() => setReady(true), 60);
       return () => window.clearTimeout(t);
     }
-  }, [size.w, countries.length, previewMarkets, geographySettled]);
+  }, [size.w, countries.length, previewTerritories, geographySettled]);
 
   const labels: LabelDatum[] = useMemo(
     () => [
@@ -379,17 +388,16 @@ export const Globe3D = ({
     }));
   }, []);
 
-  const activeTooltipRegion = hoveredTerritory;
-  const hoveredMarket = activeTooltipRegion ? marketsById.get(activeTooltipRegion) : undefined;
-  const tooltipMarketStatus = availabilityLabel(hoveredMarket?.availability);
-  const tooltipRegionMeta = previewMarkets
-    ? hoveredMarket
-    : activeTooltipRegion ? REGIONS[activeTooltipRegion] : null;
+  const activeTooltipRegion = (previewTerritories ? activeRegion : null) ?? hoveredTerritory;
+  const previewTooltip = activeTooltipRegion ? previewTerritoriesById.get(activeTooltipRegion) : undefined;
+  const legacyTooltip = !previewTerritories && activeTooltipRegion ? REGIONS[activeTooltipRegion] : null;
+  const tooltipRegionMeta = previewTooltip ?? legacyTooltip;
   const tooltipCount = counts && activeTooltipRegion ? counts[activeTooltipRegion] ?? 0 : null;
+  const pinPreviewTooltip = !!(previewTooltip && activeRegion);
 
   // Keep tooltip anchored above the territory center while the globe rotates.
   useEffect(() => {
-    if (!activeTooltipRegion || !tooltipRegionMeta) {
+    if (!activeTooltipRegion || !tooltipRegionMeta || pinPreviewTooltip) {
       setTooltipPos(null);
       return;
     }
@@ -408,9 +416,11 @@ export const Globe3D = ({
       const coords = g.getScreenCoords(tooltipRegionMeta.lat, tooltipRegionMeta.lng, 0.03);
 
       if (coords) {
+        const insetX = previewTooltip ? Math.min(144, size.w / 2) : 12;
+        const insetTop = previewTooltip ? Math.min(104, size.h / 2) : 12;
         setTooltipPos({
-          x: Math.max(12, Math.min(size.w - 12, coords.x)),
-          y: Math.max(12, Math.min(size.h - 12, coords.y - 24)),
+          x: Math.max(insetX, Math.min(size.w - insetX, coords.x)),
+          y: Math.max(insetTop, Math.min(size.h - 12, coords.y - 24)),
         });
       }
 
@@ -422,7 +432,7 @@ export const Globe3D = ({
     return () => {
       if (raf) cancelAnimationFrame(raf);
     };
-  }, [activeTooltipRegion, tooltipRegionMeta, size.w, size.h]);
+  }, [activeTooltipRegion, tooltipRegionMeta, previewTooltip, pinPreviewTooltip, size.w, size.h]);
 
   const isFocusedTerritory = (territoryId?: RegionId | null) =>
     !!territoryId && (territoryId === hoveredTerritory || territoryId === activeRegion);
@@ -431,6 +441,10 @@ export const Globe3D = ({
     void animFrame; // ensure re-eval on tick
 
     const territoryId = (d as CountryFeature)._territoryId;
+
+    if (territoryId && previewTerritoriesById.get(territoryId)?.outlineOnly) {
+      return isLight ? "rgba(203, 213, 225, 0.72)" : "rgba(15, 22, 40, 0.92)";
+    }
 
     // Selected → gold.
     if (activeRegion && territoryId === activeRegion) {
@@ -467,6 +481,11 @@ export const Globe3D = ({
       return isLight ? "rgba(148, 163, 184, 0.38)" : "rgba(30, 45, 70, 0.4)";
     }
 
+    if (previewTerritoriesById.get(territoryId)?.outlineOnly) {
+      if (isFocusedTerritory(territoryId)) return isLight ? "#475569" : "#cbd5e1";
+      return isLight ? "rgba(71, 85, 105, 0.66)" : "rgba(148, 163, 184, 0.66)";
+    }
+
     // Selected → gold border.
     if (activeRegion && territoryId === activeRegion) {
       return "rgba(218, 165, 32, 0.8)";
@@ -499,27 +518,32 @@ export const Globe3D = ({
 
   const polygonClickRef = useRef(false);
 
-  const handlePolygonClick = useCallback(
-    (polygon: any | null, event?: { stopPropagation?: () => void }) => {
-      event?.stopPropagation?.();
+  const selectTerritory = useCallback((territoryId: RegionId) => {
+    polygonClickRef.current = true;
+    window.setTimeout(() => {
+      polygonClickRef.current = false;
+    }, 0);
 
-      const territoryId = (polygon as CountryFeature | null)?._territoryId ?? null;
-      if (!territoryId) return;
+    if (territoryId === activeRegion) onCloseRegion?.();
+    else onSelectRef.current?.(territoryId);
+  }, [activeRegion, onCloseRegion]);
 
-      polygonClickRef.current = true;
-      window.setTimeout(() => {
-        polygonClickRef.current = false;
-      }, 0);
+  const hongKongEnabled = previewTerritoriesById.has("hk");
+  const handlePolygonClick = useCallback((
+    polygon: object | null,
+    event?: { stopPropagation?: () => void },
+    coords?: PreviewClickCoordinates,
+  ) => {
+    event?.stopPropagation?.();
+    const territoryId = (polygon as CountryFeature | null)?._territoryId;
+    if (territoryId) selectTerritory(territoryId);
+    else if (hongKongEnabled && isHongKongHit(coords)) selectTerritory("hk");
+  }, [hongKongEnabled, selectTerritory]);
 
-      if (territoryId === activeRegion) {
-        onCloseRegion?.();
-        return;
-      }
-
-      onSelectRef.current?.(territoryId);
-    },
-    [activeRegion, onCloseRegion],
-  );
+  const handlePreviewGlobeClick = useCallback((coords: PreviewClickCoordinates) => {
+    if (hongKongEnabled && isHongKongHit(coords)) selectTerritory("hk");
+    else onCloseRegion?.();
+  }, [hongKongEnabled, onCloseRegion, selectTerritory]);
 
   const pressRef = useRef<{
     x: number;
@@ -659,8 +683,8 @@ export const Globe3D = ({
     <div
       ref={containerRef}
       className="relative w-full h-full overflow-hidden"
-      onPointerDown={previewMarkets ? undefined : handlePointerDown}
-      onPointerUp={previewMarkets ? undefined : handlePointerUp}
+      onPointerDown={previewTerritories ? undefined : handlePointerDown}
+      onPointerUp={previewTerritories ? undefined : handlePointerUp}
       style={{
         opacity: ready ? 1 : 0,
         transition: "opacity 500ms ease-out",
@@ -698,22 +722,8 @@ export const Globe3D = ({
           polygonsTransitionDuration={0}
           onPolygonHover={handlePolygonHover}
           onPolygonClick={handlePolygonClick}
-          onGlobeClick={previewMarkets ? onCloseRegion : undefined}
-          pointsData={marketPoints}
-          pointLat="lat"
-          pointLng="lng"
-          pointAltitude={0.025}
-          pointRadius={1.05}
-          pointsMerge={false}
-          pointColor={(point) => {
-            const id = (point as PreviewMarket).id;
-            if (id === activeRegion) return "#d5a340";
-            if (id === hoveredTerritory) return isLight ? "#4328b9" : "#c4b9ff";
-            return isLight ? "#6546cf" : "#927bff";
-          }}
-          onPointClick={previewMarkets ? handlePolygonClick : undefined}
-          onPointHover={previewMarkets ? handlePolygonHover : undefined}
-          arcsData={previewMarkets ? undefined : arcs}
+          onGlobeClick={previewTerritories ? handlePreviewGlobeClick : undefined}
+          arcsData={previewTerritories ? undefined : arcs}
           arcColor={() => "rgba(88, 28, 255, 0.18)"}
           arcStroke={0.4}
           arcAltitudeAutoScale={0.5}
@@ -722,7 +732,7 @@ export const Globe3D = ({
           arcDashInitialGap={(d: any) => d.dashInitialGap}
           arcDashAnimateTime={5000}
           arcsTransitionDuration={0}
-          htmlElementsData={previewMarkets ? undefined : labels}
+          htmlElementsData={previewTerritories ? undefined : labels}
           htmlLat={(d: any) => d.lat}
           htmlLng={(d: any) => d.lng}
           htmlAltitude={0.01}
@@ -735,7 +745,27 @@ export const Globe3D = ({
         />
       )}
 
-      {tooltipRegionMeta && tooltipPos && (
+      {previewTerritories && geographySettled && countries.length === 0 && !activeRegion && (
+        <p className="pointer-events-none absolute inset-x-4 top-2 text-center text-xs text-muted-foreground">
+          Map outlines unavailable. Use the arrow keys to browse regions.
+        </p>
+      )}
+      {previewTooltip && (pinPreviewTooltip || tooltipPos) && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute z-50 w-max rounded-md border border-border bg-slate-950/95 px-3 py-2 text-center text-[11px] leading-relaxed text-white shadow-lg"
+          style={{
+            maxWidth: "min(270px, calc(100% - 24px))",
+            left: pinPreviewTooltip ? "50%" : tooltipPos?.x,
+            top: pinPreviewTooltip ? "0.5rem" : tooltipPos?.y,
+            transform: pinPreviewTooltip ? "translateX(-50%)" : "translate(-50%, -100%)",
+          }}
+        >
+          <div className="font-semibold">{previewTooltip.name}</div>
+          <div className="empty:hidden text-white/80">{previewTerritoryDescription(previewTooltip)}</div>
+        </div>
+      )}
+      {legacyTooltip && tooltipPos && (
         <div
           className="pointer-events-none absolute z-50 rounded-md border border-border bg-slate-950/95 px-2 py-1 text-[11px] text-white shadow-lg"
           style={{
@@ -747,9 +777,8 @@ export const Globe3D = ({
           }}
         >
           <span>
-            {tooltipRegionMeta.name}{" "}
-            <span className="ml-0.5">{tooltipRegionMeta.flags}</span>
-            {tooltipMarketStatus && <> · {tooltipMarketStatus}</>}
+            {legacyTooltip.name}{" "}
+            <span className="ml-0.5">{legacyTooltip.flags}</span>
             {tooltipCount !== null && <> · {tooltipCount} {tooltipCount === 1 ? "story" : "stories"}</>}
           </span>
           <div
