@@ -1,7 +1,35 @@
 {
-  "rewrites": [
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "",
+  "buildCommand": "node scripts/prepare-tick-holding-font.cjs",
+  "outputDirectory": "coming-soon",
+  "headers": [
     {
       "source": "/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store"
+        },
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'none'; style-src 'sha256-nLMy4zZaFOWq9nnmmJu3/zh/uoYiBtbgJ0HWkfKmQY0='; script-src 'sha256-hmPTWnwa6cHWodZAyYB9e6uJIW4hnX27EzzbZON/CIE='; img-src data:; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "no-referrer"
+        },
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        }
+      ]
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/((?!fonts/dm-serif-display-(?:latin-400\\.woff2|OFL\\.txt)$).*)",
       "destination": "/index.html"
     }
   ]
