@@ -1,11 +1,23 @@
-import { useEffect, useState, type KeyboardEvent } from "react";
-import { GlobalTicker, type TickerHeadline } from "@/components/GlobalTicker";
+import { useLayoutEffect, useState, type KeyboardEvent } from "react";
+import { Moon, Sun } from "lucide-react";
+import { GlobalTicker } from "@/components/GlobalTicker";
 import { Globe3D } from "@/components/Globe3D";
 import { StarField } from "@/components/StarField";
-import { loadPreviewHeadlines } from "@/lib/previewTicker";
-import { ACTIVE_TERRITORIES, REGIONS, type RegionId } from "@/lib/regions";
+import { availabilityLabel, PREVIEW_MARKETS } from "@/lib/previewMarkets";
+import { type RegionId } from "@/lib/regions";
+import { applyTheme, type ThemePref } from "@/lib/userSettings";
 
-const REGIONS_IN_ORDER = ACTIVE_TERRITORIES.map(({ id }) => id);
+const MARKET_IDS = PREVIEW_MARKETS.map(({ id }) => id);
+const MARKETS_BY_ID = new Map(PREVIEW_MARKETS.map((market) => [market.id, market]));
+const THEME_KEY = "tick.preview.theme";
+
+function readPreviewTheme(): ThemePref {
+  try {
+    return localStorage.getItem(THEME_KEY) === "light" ? "light" : "dark";
+  } catch {
+    return "dark";
+  }
+}
 
 function PanelPreview({ type }: { type: "brief" | "takeaways" }) {
   const brief = type === "brief";
@@ -52,17 +64,21 @@ function PanelPreview({ type }: { type: "brief" | "takeaways" }) {
 
 export default function GlobePreview() {
   const [activeRegion, setActiveRegion] = useState<RegionId | null>(null);
-  const [feed, setFeed] = useState<{ headlines: TickerHeadline[]; refreshedAt: number } | null>(null);
+  const [theme, setTheme] = useState<ThemePref>(readPreviewTheme);
+  const market = activeRegion ? MARKETS_BY_ID.get(activeRegion) : undefined;
+  const marketStatus = availabilityLabel(market?.availability);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    void loadPreviewHeadlines(controller.signal).then((headlines) => {
-      if (!controller.signal.aborted && headlines.length > 0) {
-        setFeed({ headlines, refreshedAt: Date.now() });
-      }
-    });
-    return () => controller.abort();
-  }, []);
+  useLayoutEffect(() => applyTheme(theme), [theme]);
+
+  const toggleTheme = () => {
+    const next = theme === "dark" ? "light" : "dark";
+    setTheme(next);
+    try {
+      localStorage.setItem(THEME_KEY, next);
+    } catch {
+      // Still switch for this visit if storage is unavailable.
+    }
+  };
 
   const handleGlobeKeys = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === "Escape") {
@@ -74,16 +90,24 @@ export default function GlobePreview() {
     const step = event.key === "ArrowRight" ? 1 : -1;
     event.preventDefault();
     setActiveRegion((current) => {
-      if (REGIONS_IN_ORDER.length === 0) return null;
-      const index = current ? REGIONS_IN_ORDER.indexOf(current) : -1;
-      if (index === -1) return REGIONS_IN_ORDER[step === 1 ? 0 : REGIONS_IN_ORDER.length - 1];
-      return REGIONS_IN_ORDER[(index + step + REGIONS_IN_ORDER.length) % REGIONS_IN_ORDER.length];
+      if (MARKET_IDS.length === 0) return null;
+      const index = current ? MARKET_IDS.indexOf(current) : -1;
+      if (index === -1) return MARKET_IDS[step === 1 ? 0 : MARKET_IDS.length - 1];
+      return MARKET_IDS[(index + step + MARKET_IDS.length) % MARKET_IDS.length];
     });
   };
 
   return (
     <div className="relative flex h-screen flex-col supports-[height:100svh]:h-[100svh] overflow-hidden bg-background text-foreground">
       <StarField />
+      <button
+        type="button"
+        onClick={toggleTheme}
+        aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+        className="absolute right-3 top-4 z-[60] flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring sm:right-5"
+      >
+        {theme === "dark" ? <Sun aria-hidden="true" className="h-5 w-5" /> : <Moon aria-hidden="true" className="h-5 w-5" />}
+      </button>
       <header className="relative z-10 shrink-0 px-4 pb-2 pt-4 text-center">
         <h1 className="font-serifDisplay text-4xl lowercase leading-none md:text-5xl">tick.</h1>
         <p className="mt-2 text-[11px] tracking-[0.15em] text-foreground/80">
@@ -99,7 +123,7 @@ export default function GlobePreview() {
         <PanelPreview type="takeaways" />
 
         <p id="globe-preview-keys" className="sr-only">
-          Use the left and right arrow keys to focus a region. Press Escape to return to the rotating globe.
+          Use the left and right arrow keys to focus a country or region. Press Escape to return to the rotating globe.
         </p>
         <div
           role="group"
@@ -110,23 +134,19 @@ export default function GlobePreview() {
           className="relative h-full w-full rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary/70"
         >
           <Globe3D
+            previewMarkets={PREVIEW_MARKETS}
             activeRegion={activeRegion}
             onSelectRegion={setActiveRegion}
             onCloseRegion={() => setActiveRegion(null)}
           />
         </div>
         <p role="status" className="sr-only">
-          {activeRegion ? `${REGIONS[activeRegion].name} selected` : "Globe overview"}
+          {market ? `${market.name} selected${marketStatus ? ` — ${marketStatus}` : ""}` : "Globe overview"}
         </p>
       </main>
 
       <footer className="relative z-10 shrink-0">
-        <GlobalTicker headlines={feed?.headlines ?? []} interactive={false} />
-        {feed && (
-          <p className="py-1.5 text-center text-[10px] text-muted-foreground">
-            Last refreshed: {Math.max(1, Math.floor((Date.now() - feed.refreshedAt) / 60000))} min ago
-          </p>
-        )}
+        <GlobalTicker announcement="See you at SKO 2027." />
       </footer>
     </div>
   );

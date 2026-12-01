@@ -5,9 +5,12 @@ export interface TickerHeadline {
   is_breaking: boolean;
 }
 
-export const GlobalTicker = ({ headlines, interactive = true }: {
-  headlines: TickerHeadline[];
+const ANNOUNCEMENT_REPEATS = Array.from({ length: 6 }, (_, index) => index);
+
+export const GlobalTicker = ({ headlines = [], interactive = true, announcement }: {
+  headlines?: TickerHeadline[];
   interactive?: boolean;
+  announcement?: string;
 }) => {
   const fallback: TickerHeadline[] = Array.from({ length: 6 }, (_, i) => ({
     id: `fallback-${i}`,
@@ -28,42 +31,60 @@ export const GlobalTicker = ({ headlines, interactive = true }: {
         </span>
 
         <div className="ticker-viewport flex-1 overflow-hidden select-none">
-          <div className={`ticker-track flex gap-8 whitespace-nowrap w-max${interactive ? "" : " ticker-readonly"}`}>
-            {loop.map((h, i) => {
-              const content = (
-                <>
-                  {h.is_breaking && (
-                    <span className="text-destructive mr-1.5">🔴</span>
-                  )}
-                  {h.title}
-                  <span className="text-muted-foreground/50 ml-8">·</span>
-                </>
-              );
+          {announcement ? (
+            <>
+              <span className="ticker-announcement-message text-sm text-foreground/90">{announcement}</span>
+              <div className="ticker-track ticker-readonly ticker-announcement-track flex w-max whitespace-nowrap" aria-hidden="true">
+                {[0, 1].map((run) => (
+                  <div key={run} className="flex shrink-0">
+                    {ANNOUNCEMENT_REPEATS.map((index) => (
+                      <span key={index} className="ticker-announcement-item flex items-center justify-between gap-8 px-5 text-sm text-foreground/90">
+                        {announcement}
+                        <span className="text-muted-foreground/50">·</span>
+                      </span>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            </>
+          ) : (
+            <div className={`ticker-track flex gap-8 whitespace-nowrap w-max${interactive ? "" : " ticker-readonly"}`}>
+              {loop.map((h, i) => {
+                const content = (
+                  <>
+                    {h.is_breaking && (
+                      <span className="text-destructive mr-1.5">🔴</span>
+                    )}
+                    {h.title}
+                    <span className="text-muted-foreground/50 ml-8">·</span>
+                  </>
+                );
 
-              const className = isFallback
-                ? "text-sm text-muted-foreground"
-                : interactive
-                  ? "text-sm text-foreground/90 hover:text-primary transition-colors"
-                  : "text-sm text-foreground/90";
+                const className = isFallback
+                  ? "text-sm text-muted-foreground"
+                  : interactive
+                    ? "text-sm text-foreground/90 hover:text-primary transition-colors"
+                    : "text-sm text-foreground/90";
 
-              return isFallback || !interactive || !h.url ? (
-                <span key={`${h.id}-${i}`} className={className} aria-hidden={!interactive && i >= source.length || undefined}>
-                  {content}
-                </span>
-              ) : (
-                <a
-                  key={`${h.id}-${i}`}
-                  href={h.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  draggable={false}
-                  className={className}
-                >
-                  {content}
-                </a>
-              );
-            })}
-          </div>
+                return isFallback || !interactive || !h.url ? (
+                  <span key={`${h.id}-${i}`} className={className} aria-hidden={!interactive && i >= source.length || undefined}>
+                    {content}
+                  </span>
+                ) : (
+                  <a
+                    key={`${h.id}-${i}`}
+                    href={h.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    draggable={false}
+                    className={className}
+                  >
+                    {content}
+                  </a>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
     </div>

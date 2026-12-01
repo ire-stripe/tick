@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import Globe, { GlobeMethods } from "react-globe.gl";
 import * as THREE from "three";
 import { ACTIVE_TERRITORIES, REGIONS, RegionId } from "@/lib/regions";
+import { availabilityLabel, previewMarketForFeature, previewMarketMarkers, type PreviewMarket } from "@/lib/previewMarkets";
 import { AmbientHeadlines, AmbientItem } from "./AmbientHeadlines";
 
 interface Props {
@@ -11,6 +12,7 @@ interface Props {
   onCloseRegion?: () => void;
   ambientHeadlines?: AmbientItem[];
   enabledRegions?: string[];
+  previewMarkets?: readonly PreviewMarket[];
 }
 
 const COUNTRIES_URL =
@@ -60,6 +62,7 @@ export const Globe3D = ({
   onCloseRegion,
   ambientHeadlines,
   enabledRegions,
+  previewMarkets,
 }: Props) => {
   const enabledSet = useMemo(
     () => (enabledRegions ? new Set(enabledRegions) : null),
@@ -70,6 +73,7 @@ export const Globe3D = ({
   const globeRef = useRef<GlobeMethods | undefined>(undefined);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [countries, setCountries] = useState<CountryFeature[]>([]);
+  const [geographySettled, setGeographySettled] = useState(false);
   const [ready, setReady] = useState(false);
   const [hoveredTerritory, setHoveredTerritory] = useState<RegionId | null>(null);
   const [tooltipPos, setTooltipPos] = useState<TooltipPos | null>(null);
@@ -99,11 +103,16 @@ export const Globe3D = ({
     onSelectRef.current = onSelectRegion;
   }, [onSelectRegion]);
 
+  const marketsById = useMemo(
+    () => new Map(previewMarkets?.map((market) => [market.id, market])),
+    [previewMarkets],
+  );
+  const previewMarketIds = useMemo(() => new Set(marketsById.keys()), [marketsById]);
   const territoryIndexById = useMemo(() => {
     const m = new Map<string, number>();
-    ACTIVE_TERRITORIES.forEach((t, i) => m.set(t.id, i));
+    (previewMarkets ?? ACTIVE_TERRITORIES).forEach((t, i) => m.set(t.id, i));
     return m;
-  }, []);
+  }, [previewMarkets]);
 
   const countryToTerritory = useMemo(() => {
     const m = new Map<string, RegionId>();
@@ -126,6 +135,9 @@ export const Globe3D = ({
   const polygonData = useMemo(
     () =>
       countries.map((feature) => {
+        if (previewMarkets) {
+          return { ...feature, _territoryId: previewMarketForFeature(feature.properties, previewMarketIds) };
+        }
         const iso = feature.properties?.ISO_A2?.toLowerCase();
         let territoryId: RegionId | null = null;
 
@@ -146,8 +158,14 @@ export const Globe3D = ({
 
         return { ...feature, _territoryId: territoryId };
       }),
-    [countries, countryToTerritory, enabledSet],
+    [countries, countryToTerritory, enabledSet, previewMarkets, previewMarketIds],
   );
+
+  const marketPoints = useMemo(() => {
+    if (!previewMarkets) return [];
+    const covered = new Set(polygonData.flatMap(({ _territoryId }) => _territoryId ? [_territoryId] : []));
+    return previewMarketMarkers(previewMarkets, covered).map((market) => ({ ...market, _territoryId: market.id }));
+  }, [polygonData, previewMarkets]);
 
   useLayoutEffect(() => {
     const el = containerRef.current;
@@ -164,19 +182,31 @@ export const Globe3D = ({
 
   useEffect(() => {
     let cancelled = false;
+    const controller = new AbortController();
+    const timeout = previewMarkets ? window.setTimeout(() => controller.abort(), 8000) : undefined;
 
-    fetch(COUNTRIES_URL)
-      .then((r) => r.json())
-      .then((d) => {
-        if (cancelled) return;
-        setCountries((d.features ?? []) as CountryFeature[]);
+    fetch(COUNTRIES_URL, { signal: controller.signal })
+      .then((r) => {
+        if (!r.ok) throw new Error("Country geometry unavailable");
+        return r.json();
       })
-      .catch(() => {});
+      .then((d) => {
+        if (!cancelled && Array.isArray(d?.features)) setCountries(d.features as CountryFeature[]);
+      })
+      .catch(() => {
+        // In the preview, the market markers still work without boundary data.
+      })
+      .finally(() => {
+        window.clearTimeout(timeout);
+        if (!cancelled) setGeographySettled(true);
+      });
 
     return () => {
       cancelled = true;
+      window.clearTimeout(timeout);
+      controller.abort();
     };
-  }, []);
+  }, [previewMarkets]);
 
   // Re-render the globe color functions often enough for the subtle territory
   // border pulse. This is intentionally lightweight: only territory polygons use
@@ -245,7 +275,8 @@ export const Globe3D = ({
         resumeTimer.current = null;
       }
 
-      const r = REGIONS[activeRegion];
+      const r = previewMarkets ? marketsById.get(activeRegion) : REGIONS[activeRegion];
+      if (!r) return;
       controls.autoRotate = false;
 
       g.pointOfView(
@@ -274,15 +305,15 @@ export const Globe3D = ({
         if (c) c.autoRotate = true;
       }, 2000);
     }
-  }, [activeRegion, ready]);
+  }, [activeRegion, ready, previewMarkets, marketsById]);
 
   // Fade-in once loaded.
   useEffect(() => {
-    if (size.w > 0 && countries.length) {
+    if (size.w > 0 && (countries.length > 0 || (previewMarkets && geographySettled))) {
       const t = window.setTimeout(() => setReady(true), 60);
       return () => window.clearTimeout(t);
     }
-  }, [size.w, countries.length]);
+  }, [size.w, countries.length, previewMarkets, geographySettled]);
 
   const labels: LabelDatum[] = useMemo(
     () => [
@@ -349,7 +380,11 @@ export const Globe3D = ({
   }, []);
 
   const activeTooltipRegion = hoveredTerritory;
-  const tooltipRegionMeta = activeTooltipRegion ? REGIONS[activeTooltipRegion] : null;
+  const hoveredMarket = activeTooltipRegion ? marketsById.get(activeTooltipRegion) : undefined;
+  const tooltipMarketStatus = availabilityLabel(hoveredMarket?.availability);
+  const tooltipRegionMeta = previewMarkets
+    ? hoveredMarket
+    : activeTooltipRegion ? REGIONS[activeTooltipRegion] : null;
   const tooltipCount = counts && activeTooltipRegion ? counts[activeTooltipRegion] ?? 0 : null;
 
   // Keep tooltip anchored above the territory center while the globe rotates.
@@ -624,8 +659,8 @@ export const Globe3D = ({
     <div
       ref={containerRef}
       className="relative w-full h-full overflow-hidden"
-      onPointerDown={handlePointerDown}
-      onPointerUp={handlePointerUp}
+      onPointerDown={previewMarkets ? undefined : handlePointerDown}
+      onPointerUp={previewMarkets ? undefined : handlePointerUp}
       style={{
         opacity: ready ? 1 : 0,
         transition: "opacity 500ms ease-out",
@@ -663,7 +698,22 @@ export const Globe3D = ({
           polygonsTransitionDuration={0}
           onPolygonHover={handlePolygonHover}
           onPolygonClick={handlePolygonClick}
-          arcsData={arcs}
+          onGlobeClick={previewMarkets ? onCloseRegion : undefined}
+          pointsData={marketPoints}
+          pointLat="lat"
+          pointLng="lng"
+          pointAltitude={0.025}
+          pointRadius={1.05}
+          pointsMerge={false}
+          pointColor={(point) => {
+            const id = (point as PreviewMarket).id;
+            if (id === activeRegion) return "#d5a340";
+            if (id === hoveredTerritory) return isLight ? "#4328b9" : "#c4b9ff";
+            return isLight ? "#6546cf" : "#927bff";
+          }}
+          onPointClick={previewMarkets ? handlePolygonClick : undefined}
+          onPointHover={previewMarkets ? handlePolygonHover : undefined}
+          arcsData={previewMarkets ? undefined : arcs}
           arcColor={() => "rgba(88, 28, 255, 0.18)"}
           arcStroke={0.4}
           arcAltitudeAutoScale={0.5}
@@ -672,7 +722,7 @@ export const Globe3D = ({
           arcDashInitialGap={(d: any) => d.dashInitialGap}
           arcDashAnimateTime={5000}
           arcsTransitionDuration={0}
-          htmlElementsData={labels}
+          htmlElementsData={previewMarkets ? undefined : labels}
           htmlLat={(d: any) => d.lat}
           htmlLng={(d: any) => d.lng}
           htmlAltitude={0.01}
@@ -699,6 +749,7 @@ export const Globe3D = ({
           <span>
             {tooltipRegionMeta.name}{" "}
             <span className="ml-0.5">{tooltipRegionMeta.flags}</span>
+            {tooltipMarketStatus && <> · {tooltipMarketStatus}</>}
             {tooltipCount !== null && <> · {tooltipCount} {tooltipCount === 1 ? "story" : "stories"}</>}
           </span>
           <div

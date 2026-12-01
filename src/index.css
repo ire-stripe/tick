@@ -228,6 +228,36 @@ canvas {
   contain: layout paint;
 }
 
+.ticker-announcement-item {
+  width: max(228px, 14rem);
+}
+
+.ticker-announcement-message {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ticker-announcement-track {
+    display: none;
+  }
+
+  .ticker-announcement-message {
+    position: static;
+    display: block;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+    white-space: normal;
+    padding-inline: 1rem;
+  }
+}
+
 .ticker-track:not(.ticker-readonly):hover {
   animation-play-state: paused;
 }
